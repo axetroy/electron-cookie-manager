@@ -6,7 +6,7 @@
 
 1. 向 `main` 合并功能 PR 时，在 PR 中添加一个 `.changeset/<name>.md` 文件，说明变更及版本类型（`patch` / `minor` / `major`）。
 2. 功能 PR 合并到 `main` 后，GitHub Actions 的 `version` job 根据 changeset 生成版本提交，以 **PR 形式** 提交（不直接 push `main`），需人工合并该版本 PR。
-3. 版本 PR 合并到 `main` 后，GitHub Actions 的 `publish` job 运行 `changeset publish`，使用 **npm Trusted Publishing（OIDC）** 自动发布到 npm 并打 git tag，**无需 `NPM_TOKEN`**。
+3. 版本 PR 合并到 `main` 后，GitHub Actions 的 `publish` job 运行 `changeset publish`，使用 **npm Trusted Publishing（OIDC）** 自动发布到 npm 并打 git tag，**无需 `NPM_TOKEN`**。发布完成后，基于新打的 git tag 自动创建 **GitHub Release**（带 release notes）。
 
 ## 示例
 
@@ -24,4 +24,4 @@
 
 ## 当前待发布状态
 
-仓库中已有一个 `.changeset/release-0.1.0.md`，声明 `'electron-cookie-manager': minor`，会将版本从 `0.0.0` bump 到 `0.1.0`。合并到 `main` 后即可自动发布 `electron-cookie-manager@0.1.0`。
+仓库中已有一个 `.changeset/release-0.1.1.md`，声明 `'electron-cookie-manager': patch`，会将版本从 `0.1.0` bump 到 `0.1.1`。合并到 `main` 后即可自动发布 `electron-cookie-manager@0.1.1` 到 npm，并创建 GitHub Release。

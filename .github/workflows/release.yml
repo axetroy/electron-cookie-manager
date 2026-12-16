@@ -58,7 +58,7 @@ jobs:
 
     # 版本 PR 合并到 main 后，此时无 pending changeset，走 npm 可信发布（OIDC，无需 NODE_AUTH_TOKEN）
     publish:
-        name: Publish to npm
+        name: Publish to npm and create GitHub Release
         needs: check-changeset
         if: needs.check-changeset.outputs.has_changesets != 'true'
         runs-on: ubuntu-latest
@@ -88,3 +88,18 @@ jobs:
               run: npx changeset publish
               env:
                   NPM_CONFIG_PROVENANCE: "true"
+
+            # changesets publish 会打 git tag（如 v0.1.1）并推送，在此基础上创建 GitHub Release
+            - name: Get latest version tag
+              id: get_tag
+              run: |
+                  TAG=$(git describe --tags --abbrev=0)
+                  echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+            - name: Create GitHub Release
+              run: |
+                  gh release create "${{ steps.get_tag.outputs.tag }}" \
+                      --title "${{ steps.get_tag.outputs.tag }}" \
+                      --generate-notes
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

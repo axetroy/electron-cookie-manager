@@ -80,7 +80,7 @@
 
 1. `check-changeset`：检测 `main` 上是否有待处理的 changeset（`.changeset/*.md`，排除 `README.md`）。
 2. `version`（有 changeset 时）：运行 `changesets/action@v1.9.0` (`commitMode: github-api`)，根据 changeset 生成版本提交，以 **PR 形式** 提交到 `main`（不直接 push）。需人工合并该版本 PR。
-3. `publish`（无 changeset 时，即版本 PR 已合并）：运行 `npx changeset publish`，**使用 npm Trusted Publishing（OIDC）**。workflow 具备 `id-token: write` 权限，`npm` 通过 OIDC 身份凭据自行鉴权，**无需 `NODE_AUTH_TOKEN` / `NPM_TOKEN`**。
+3. `publish`（无 changeset 时，即版本 PR 已合并）：运行 `npx changeset publish`，**使用 npm Trusted Publishing（OIDC）**。workflow 具备 `id-token: write` 权限，`npm` 通过 OIDC 身份凭据自行鉴权，**无需 `NODE_AUTH_TOKEN` / `NPM_TOKEN`**。发布完成后，基于新打的 git tag 自动创建 **GitHub Release**（带 release notes）。
 
 ### 3. 必需的配置：npm Trusted Publishing
 
@@ -92,7 +92,7 @@
 
 ### 4. 当前待发布状态
 
-仓库中已有一个 `.changeset/release-0.1.0.md`，声明 `'electron-cookie-manager': minor`，会将版本从 `0.0.0` bump 到 `0.1.0`。合并到 `main` 后即可自动发布 `electron-cookie-manager@0.1.0`。
+仓库中已有一个 `.changeset/release-0.1.1.md`，声明 `'electron-cookie-manager': patch`，会将版本从 `0.1.0` bump 到 `0.1.1`。合并到 `main` 后即可自动发布 `electron-cookie-manager@0.1.1` 到 npm，并创建 GitHub Release。
 
 ## TypeScript / 代码规范
 
