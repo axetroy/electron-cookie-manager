@@ -1,5 +1,11 @@
 # electron-cookie-manager
 
+## 0.1.1
+
+### Patch Changes
+
+- [`93f7f5c`](https://github.com/axetroy/electron-cookie-manager/commit/93f7f5ccd7a654ef0813fec61074b3e22f4cea40) Thanks [@axetroy](https://github.com/axetroy)! - 修复 npm Trusted Publishing provenance 验证问题：补充 `package.json` 缺失的 `repository.url` 字段，使 sigstate provenance 能正确校验仓库信息。
+
 ## 0.1.0
 
 ### Minor Changes
