@@ -323,3 +323,438 @@ it('Electron interceptor installs one-shot listeners and disposes cleanly', asyn
     expect(listeners.before).toBe(null)
     expect(listeners.headers).toBe(null)
 })
+
+it('onHeadersReceived returns original headers for non-allowed URL', async () => {
+    const manager = await createManager()
+    const handlers = createElectronCookieHandlers(manager)
+
+    await new Promise<void>((resolve) => {
+        handlers.onHeadersReceived(
+            {
+                url: 'http://evil.com/',
+                statusCode: 200,
+                responseHeaders: { 'Set-Cookie': ['BAD=1; Path=/'], 'Content-Type': ['text/html'] }
+            },
+            (response) => {
+                expect(response.responseHeaders).toEqual({
+                    'Set-Cookie': ['BAD=1; Path=/'],
+                    'Content-Type': ['text/html']
+                })
+                resolve()
+            }
+        )
+    })
+})
+
+it('onHeadersReceived cancels request when not trusted', async () => {
+    const manager = await createManager()
+    const handlers = createElectronCookieHandlers(manager, {
+        isTrustedRequest: () => false
+    })
+
+    await new Promise<void>((resolve) => {
+        handlers.onHeadersReceived(
+            {
+                url: BASE_URL,
+                statusCode: 200,
+                responseHeaders: { 'Set-Cookie': ['TOKEN=abc; Path=/'] }
+            },
+            (response) => {
+                expect(response.cancel).toBe(true)
+                resolve()
+            }
+        )
+    })
+})
+
+it('onHeadersReceived returns original headers when no set-cookie', async () => {
+    const manager = await createManager()
+    const handlers = createElectronCookieHandlers(manager)
+
+    await new Promise<void>((resolve) => {
+        handlers.onHeadersReceived(
+            {
+                url: BASE_URL,
+                statusCode: 200,
+                responseHeaders: { 'Content-Type': ['text/html'] }
+            },
+            (response) => {
+                expect(response.responseHeaders).toEqual({ 'Content-Type': ['text/html'] })
+                resolve()
+            }
+        )
+    })
+})
+
+it('onBeforeSendHeaders returns original headers for non-allowed URL', async () => {
+    const manager = await createManager()
+    const handlers = createElectronCookieHandlers(manager)
+
+    await new Promise<void>((resolve) => {
+        handlers.onBeforeSendHeaders(
+            {
+                url: 'http://evil.com/',
+                requestHeaders: { Cookie: 'existing=1' }
+            },
+            (response) => {
+                expect(response.cancel).toBe(false)
+                expect(response.requestHeaders?.Cookie).toBe('existing=1')
+                resolve()
+            }
+        )
+    })
+})
+
+it('EncryptedFileStorage load returns null when file does not exist', async () => {
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+
+    const filePath = join(tmpdir(), 'nonexistent-cookies.enc')
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage })
+
+    expect(await storage.load()).toBe(null)
+})
+
+it('EncryptedFileStorage throws when data exceeds maxBytes before encryption', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+
+    const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
+
+    const filePath = join(directory, 'cookies.enc')
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage, maxBytes: 10 })
+
+    await expect(storage.save('this-is-a-very-long-value-that-exceeds-limit')).rejects.toThrow(
+        'Cookie storage size limit exceeded'
+    )
+})
+
+it('EncryptedFileStorage clear removes the file', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { existsSync } = await import('node:fs')
+    const { unlink } = await import('node:fs/promises')
+
+    const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
+    const filePath = join(directory, 'cookies.enc')
+
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage })
+
+    await storage.save('test-value')
+    expect(existsSync(filePath)).toBe(true)
+
+    await storage.clear()
+    expect(existsSync(filePath)).toBe(false)
+
+    await unlink(filePath).catch(() => {})
+})
+
+it('EncryptedFileStorage load throws when safeStorage is unavailable', async () => {
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+
+    const filePath = join(tmpdir(), 'cookies.enc')
+    const safeStorage = {
+        isEncryptionAvailable: () => false,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage })
+
+    await expect(storage.load()).rejects.toThrow(/encryption is unavailable/)
+})
+
+it('EncryptedFileStorage save throws when safeStorage is unavailable', async () => {
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+
+    const filePath = join(tmpdir(), 'cookies.enc')
+    const safeStorage = {
+        isEncryptionAvailable: () => false,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage })
+
+    await expect(storage.save('test-value')).rejects.toThrow(/encryption is unavailable/)
+})
+
+it('EncryptedFileStorage clear throws on non-ENOENT error', async () => {
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+
+    const filePath = join(tmpdir(), 'cookies.enc')
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+
+    // 模拟一个始终抛出非 ENOENT 错误的文件系统
+    const fileSystem = {
+        unlink: async () => {
+            const err: NodeJS.ErrnoException = new Error('permission denied')
+            err.code = 'EACCES'
+            throw err
+        }
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage, fileSystem: fileSystem as any })
+
+    await expect(storage.clear()).rejects.toThrow('permission denied')
+})
+
+it('Electron handlers onError callback throwing is handled', async () => {
+    const manager = await createManager()
+    const calls: string[] = []
+    const handlers = createElectronCookieHandlers(manager, {
+        isTrustedRequest: () => {
+            throw new Error('trust check failed')
+        },
+        onError: () => {
+            throw new Error('onError callback failed')
+        }
+    })
+
+    // 当 isTrustedRequest 抛出，report 被调用，onError 也抛出，但 finally 仍会调用 callback
+    await new Promise<void>((resolve) => {
+        handlers.onBeforeSendHeaders(
+            {
+                url: BASE_URL,
+                requestHeaders: { Cookie: 'existing=1' }
+            },
+            (response) => {
+                expect(response.cancel).toBe(true)
+                resolve()
+            }
+        )
+    })
+})
+
+it('Electron handlers runHandler catches operation errors', async () => {
+    const manager = await createManager()
+    const calls: string[] = []
+    const handlers = createElectronCookieHandlers(manager, {
+        isTrustedRequest: () => {
+            throw new Error('trust check failed')
+        },
+        onError: (error) => calls.push(error.stage)
+    })
+
+    await new Promise<void>((resolve) => {
+        handlers.onBeforeSendHeaders(
+            {
+                url: BASE_URL,
+                requestHeaders: { Cookie: 'existing=1' }
+            },
+            (response) => {
+                expect(response.cancel).toBe(true)
+                resolve()
+            }
+        )
+    })
+
+    expect(calls).toContain('request-processing-failed')
+})
+
+it('EncryptedFileStorage constructor throws on invalid safeStorage', async () => {
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+
+    const filePath = join(tmpdir(), 'cookies.enc')
+    expect(() => {
+        new EncryptedFileStorage({
+            filePath,
+            safeStorage: null as any
+        })
+    }).toThrow(TypeError)
+})
+
+it('EncryptedFileStorage load throws on non-ENOENT file error', async () => {
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+
+    const filePath = join(tmpdir(), 'cookies.enc')
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+
+    const fileSystem = {
+        readFile: async () => {
+            const err: NodeJS.ErrnoException = new Error('permission denied')
+            err.code = 'EACCES'
+            throw err
+        }
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage, fileSystem: fileSystem as any })
+
+    await expect(storage.load()).rejects.toThrow('permission denied')
+})
+
+it('EncryptedFileStorage save throws when encrypted data exceeds maxBytes', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+
+    const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
+    const filePath = join(directory, 'cookies.enc')
+
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from('x'.repeat(1000)),
+        decryptString: (value: Buffer) => value.toString()
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage, maxBytes: 10 })
+
+    await expect(storage.save('short')).rejects.toThrow('Encrypted cookie storage size limit exceeded')
+})
+
+it('EncryptedFileStorage save handles write failure cleanup', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+
+    const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
+    const filePath = join(directory, 'cookies.enc')
+
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+
+    let writeFails = true
+    const fileSystem = {
+        mkdir: async () => {},
+        writeFile: async () => {
+            if (writeFails) {
+                writeFails = false
+                throw new Error('disk full')
+            }
+        },
+        rename: async () => {},
+        unlink: async () => {}
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage, fileSystem: fileSystem as any })
+
+    await expect(storage.save('test-value')).rejects.toThrow('disk full')
+})
+
+it('EncryptedFileStorage save throws AggregateError when cleanup also fails', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+
+    const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
+    const filePath = join(directory, 'cookies.enc')
+
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        encryptString: (value: string) => Buffer.from(value),
+        decryptString: (value: Buffer) => value.toString()
+    }
+
+    const fileSystem = {
+        mkdir: async () => {},
+        writeFile: async () => {
+            throw new Error('disk full')
+        },
+        rename: async () => {},
+        unlink: async () => {
+            const err: NodeJS.ErrnoException = new Error('cleanup failed')
+            err.code = 'EACCES'
+            throw err
+        }
+    }
+    const storage = new EncryptedFileStorage({ filePath, safeStorage, fileSystem: fileSystem as any })
+
+    await expect(storage.save('test-value')).rejects.toThrow(AggregateError)
+})
+
+it('createElectronCookieHandlers throws on null manager', () => {
+    expect(() => {
+        createElectronCookieHandlers(null as any)
+    }).toThrow(TypeError)
+})
+
+it('createElectronCookieHandlers throws on manager without isAllowedUrl', () => {
+    expect(() => {
+        createElectronCookieHandlers({} as any)
+    }).toThrow(TypeError)
+})
+
+it('createElectronCookieHandlers with undefined option callbacks', () => {
+    const manager = new CookieManager()
+    const handlers = createElectronCookieHandlers(manager, {
+        isTrustedRequest: undefined as any,
+        onError: undefined as any
+    })
+    expect(handlers).toBeDefined()
+    expect(typeof handlers.onBeforeSendHeaders).toBe('function')
+    expect(typeof handlers.onHeadersReceived).toBe('function')
+})
+
+it('onHeadersReceived reports when cookies are rejected', async () => {
+    const manager = await createManager({ maxCookies: 1 })
+    const calls: string[] = []
+    const handlers = createElectronCookieHandlers(manager, {
+        onError: (error) => calls.push(error.stage)
+    })
+
+    // 第一个 cookie 被接受，第二个因超出 maxCookies 被拒绝
+    await new Promise<void>((resolve) => {
+        handlers.onHeadersReceived(
+            {
+                url: BASE_URL,
+                statusCode: 200,
+                responseHeaders: {
+                    'Set-Cookie': ['FIRST=1; Path=/', 'SECOND=2; Max-Age=3600; Path=/']
+                }
+            },
+            (response) => {
+                expect(response.cancel).toBe(false)
+                resolve()
+            }
+        )
+    })
+
+    expect(calls).toContain('cookie-rejected')
+})
+
+it('onBeforeSendHeaders does not set Cookie header when empty', async () => {
+    const manager = await createManager()
+    const handlers = createElectronCookieHandlers(manager)
+
+    // URL 不在允许域名中，getCookieHeader 返回空字符串
+    await new Promise<void>((resolve) => {
+        handlers.onBeforeSendHeaders(
+            {
+                url: 'http://evil.com/',
+                requestHeaders: { Accept: '*/*' }
+            },
+            (response) => {
+                expect(response.cancel).toBe(false)
+                expect(response.requestHeaders).toEqual({ Accept: '*/*' })
+                resolve()
+            }
+        )
+    })
+})

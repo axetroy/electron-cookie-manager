@@ -201,6 +201,8 @@ export function createElectronCookieHandlers(
     function report(stage: 'request-processing-failed' | 'response-processing-failed', callback: (response: { cancel: boolean }) => void): void {
         try {
             reportError({ stage })
+        } catch {
+            // 忽略 onError 回调本身抛出的异常，确保请求仍然被取消
         } finally {
             callback({ cancel: true })
         }
