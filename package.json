@@ -3,6 +3,14 @@
     "version": "0.1.0",
     "description": "通用 Cookie 管理与 Electron webRequest 处理器",
     "license": "UNLICENSED",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/axetroy/electron-cookie-manager.git"
+    },
+    "homepage": "https://github.com/axetroy/electron-cookie-manager#readme",
+    "bugs": {
+        "url": "https://github.com/axetroy/electron-cookie-manager/issues"
+    },
     "type": "module",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
