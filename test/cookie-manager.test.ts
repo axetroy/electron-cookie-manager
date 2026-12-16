@@ -8,6 +8,12 @@ import {
     isDomainAllowed
 } from '../src/index'
 
+import { mkdtemp } from 'node:fs/promises'
+import { readFile, unlink } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 const BASE_URL = 'http://sso.example.com/'
 
 function memoryStorage() {
@@ -144,9 +150,7 @@ it('keeps memory state and recovers the write queue after persistence failure', 
 })
 
 it('encrypted storage writes ciphertext atomically and fails when safeStorage is unavailable', async () => {
-    const { mkdtemp } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+
 
     const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
 
@@ -162,7 +166,7 @@ it('encrypted storage writes ciphertext atomically and fails when safeStorage is
     const storage = new EncryptedFileStorage({ filePath, safeStorage })
 
     await storage.save('secret-cookie-value')
-    const diskContent = await import('node:fs/promises').then((fs) => fs.readFile(filePath, 'utf8'))
+    const diskContent = await readFile(filePath, 'utf8')
     expect(diskContent.includes('secret-cookie-value')).toBe(false)
     expect(await storage.load()).toBe('secret-cookie-value')
 
@@ -406,8 +410,7 @@ it('onBeforeSendHeaders returns original headers for non-allowed URL', async () 
 })
 
 it('EncryptedFileStorage load returns null when file does not exist', async () => {
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
+
 
     const filePath = join(tmpdir(), 'nonexistent-cookies.enc')
     const safeStorage = {
@@ -421,9 +424,7 @@ it('EncryptedFileStorage load returns null when file does not exist', async () =
 })
 
 it('EncryptedFileStorage throws when data exceeds maxBytes before encryption', async () => {
-    const { mkdtemp } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+
 
     const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
 
@@ -441,11 +442,8 @@ it('EncryptedFileStorage throws when data exceeds maxBytes before encryption', a
 })
 
 it('EncryptedFileStorage clear removes the file', async () => {
-    const { mkdtemp } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
-    const { existsSync } = await import('node:fs')
-    const { unlink } = await import('node:fs/promises')
+
+
 
     const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
     const filePath = join(directory, 'cookies.enc')
@@ -467,8 +465,7 @@ it('EncryptedFileStorage clear removes the file', async () => {
 })
 
 it('EncryptedFileStorage load throws when safeStorage is unavailable', async () => {
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
+
 
     const filePath = join(tmpdir(), 'cookies.enc')
     const safeStorage = {
@@ -482,8 +479,7 @@ it('EncryptedFileStorage load throws when safeStorage is unavailable', async () 
 })
 
 it('EncryptedFileStorage save throws when safeStorage is unavailable', async () => {
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
+
 
     const filePath = join(tmpdir(), 'cookies.enc')
     const safeStorage = {
@@ -497,8 +493,7 @@ it('EncryptedFileStorage save throws when safeStorage is unavailable', async () 
 })
 
 it('EncryptedFileStorage clear throws on non-ENOENT error', async () => {
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
+
 
     const filePath = join(tmpdir(), 'cookies.enc')
     const safeStorage = {
@@ -574,8 +569,7 @@ it('Electron handlers runHandler catches operation errors', async () => {
 })
 
 it('EncryptedFileStorage constructor throws on invalid safeStorage', async () => {
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
+
 
     const filePath = join(tmpdir(), 'cookies.enc')
     expect(() => {
@@ -587,8 +581,7 @@ it('EncryptedFileStorage constructor throws on invalid safeStorage', async () =>
 })
 
 it('EncryptedFileStorage load throws on non-ENOENT file error', async () => {
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
+
 
     const filePath = join(tmpdir(), 'cookies.enc')
     const safeStorage = {
@@ -610,9 +603,7 @@ it('EncryptedFileStorage load throws on non-ENOENT file error', async () => {
 })
 
 it('EncryptedFileStorage save throws when encrypted data exceeds maxBytes', async () => {
-    const { mkdtemp } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+
 
     const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
     const filePath = join(directory, 'cookies.enc')
@@ -628,9 +619,7 @@ it('EncryptedFileStorage save throws when encrypted data exceeds maxBytes', asyn
 })
 
 it('EncryptedFileStorage save handles write failure cleanup', async () => {
-    const { mkdtemp } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+
 
     const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
     const filePath = join(directory, 'cookies.enc')
@@ -659,9 +648,7 @@ it('EncryptedFileStorage save handles write failure cleanup', async () => {
 })
 
 it('EncryptedFileStorage save throws AggregateError when cleanup also fails', async () => {
-    const { mkdtemp } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+
 
     const directory = await mkdtemp(join(tmpdir(), 'sso-cookie-'))
     const filePath = join(directory, 'cookies.enc')
