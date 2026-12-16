@@ -1,0 +1,10 @@
+---
+'electron-cookie-manager': minor
+---
+
+初始稳定版：0.1.0
+
+- 将 npm 包名改为 `electron-cookie-manager`
+- 代码迁移到 TypeScript，预编译到 `dist/` 并提供完整类型声明
+- 测试框架改为 vitest，全部 13 个用例通过
+- 增加 GitHub Actions CI（Node 22）与 changeset 自动发布流程
