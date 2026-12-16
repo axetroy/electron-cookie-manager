@@ -18,4 +18,6 @@ jobs:
 
             - run: yarn install --frozen-lockfile
 
-            - run: yarn run ci
+            - run: yarn typecheck
+
+            - run: yarn test

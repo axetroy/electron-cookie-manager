@@ -26,8 +26,9 @@
     ],
     "scripts": {
         "build": "tsc",
+        "typecheck": "tsc --noEmit",
         "test": "vitest run",
-        "ci": "tsc --noEmit && vitest run",
+        "ci": "yarn typecheck && yarn test",
         "prepare": "yarn build"
     },
     "engines": {

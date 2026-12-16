@@ -78,6 +78,8 @@ jobs:
 
             - run: yarn install --frozen-lockfile
 
+            - run: yarn typecheck
+
             - run: yarn build
 
             # npm 会通过 OIDC 身份凭据自行鉴权；前提：在 npm 包页面配置 Trusted Publishing，
