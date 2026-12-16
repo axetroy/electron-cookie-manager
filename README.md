@@ -1,5 +1,7 @@
 # electron-cookie-manager
 
+[English](README.en.md) | 中文
+
 通用的 Electron 主进程 Cookie 管理库，用于接替 Chromium 内置 Cookie 管理，解决跨域 iframe、HTTP 页面和跨域重定向无法可靠写入或发送 Cookie 的问题。
 
 底层使用 `tough-cookie` CookieJar，并通过 Electron `webRequest` 捕获、移除和重新注入 Cookie。适用于 SSO、企业内网 iframe、桌面端嵌入网页等场景。
@@ -134,3 +136,5 @@ const interceptor = createElectronCookieInterceptor(session.defaultSession, cook
 - 不要把 Cookie value 写入日志或传给 Renderer。
 - 建议使用 `EncryptedFileStorage` 持久化；`safeStorage` 不可用时会失败，不会降级为明文。
 - `createElectronCookieInterceptor` 会覆盖目标 Session 的 Cookie 监听器，接入前应移除重复监听器或使用底层 handlers 组合现有监听器。
+
+[English](README.en.md) | 中文

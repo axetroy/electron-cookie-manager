@@ -21,7 +21,8 @@
 ├── tsconfig.json           # TypeScript 编译配置（输出到 dist/）
 ├── vitest.config.ts        # Vitest 测试配置
 ├── .gitignore
-├── README.md               # 用户向文档（安装/使用示例）
+├── README.md               # 用户向文档（安装/使用示例，中文）
+├── README.en.md            # 用户向文档（安装/使用示例，英文，与 README.md 互相链接切换）
 ├── cookie-design.md        # SSO Cookie 接管方案设计文档（历史参考）
 ├── src/
 │   ├── index.ts            # 薄入口，导出 core 与 electron
