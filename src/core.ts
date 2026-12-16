@@ -4,6 +4,9 @@ const STORAGE_VERSION = 1
 const DEFAULT_MAX_COOKIES = 300
 const DEFAULT_MAX_STORAGE_BYTES = 1024 * 1024
 
+/** CookieJar 持久化序列化数据的类型（来自 @types/tough-cookie）。 */
+type SerializedJar = CookieJar.Serialized
+
 /**
  * 可选持久化适配器。
  */
@@ -37,7 +40,7 @@ export interface CookieSetResult {
     rejected: number
 }
 
-/** 序列化 Cookie 对象。 */
+/** 序列化 Cookie 对象（来自 Cookie.toJSON()）。 */
 export interface SerializedCookie {
     key: string
     value: string
@@ -59,6 +62,12 @@ export interface CookieRemoveOptions {
     path?: string
 }
 
+/** 支持同步移除 Cookie 的 Store 接口（tough-cookie 运行时实际具备，但类型定义未公开）。 */
+interface StoreWithRemoveCookieSync {
+    removeCookieSync?: (domain: string, path: string, name: string) => void
+    removeCookie?: (domain: string, path: string, name: string, cb: (err: Error | null) => void) => void
+}
+
 /** 规范化域名用于 Cookie Domain 匹配。 */
 function normalizeDomain(domain: unknown): string {
     if (typeof domain !== 'string') {
@@ -78,28 +87,19 @@ function isDomainAllowed(hostname: string, allowedDomains: string[]): boolean {
 }
 
 /** 判断 Cookie 是否为会话 Cookie。 */
-function isSessionCookie(cookie: { expires: unknown; maxAge: unknown }): boolean {
-    const hasExpiry =
-        cookie.expires !== 'Infinity' && cookie.expires !== Number.POSITIVE_INFINITY && cookie.expires != null
-    const hasMaxAge =
-        cookie.maxAge !== 'Infinity' && cookie.maxAge !== Number.POSITIVE_INFINITY && cookie.maxAge != null
+function isSessionCookie(cookie: Cookie.Serialized): boolean {
+    const hasExpiry = cookie['expires'] !== 'Infinity' && cookie['expires'] !== Number.POSITIVE_INFINITY && cookie['expires'] != null
+    const hasMaxAge = cookie['maxAge'] !== 'Infinity' && cookie['maxAge'] !== Number.POSITIVE_INFINITY && cookie['maxAge'] != null
     return !hasExpiry && !hasMaxAge
 }
 
-type SerializableJar = {
-    cookies: unknown[]
-    [key: string]: unknown
-}
-
 /** 从 CookieJar 序列化数据中筛选可持久化的 Cookie。 */
-function persistentJarData(serializedJar: unknown, allowedDomains: string[]): SerializableJar {
-    const jar = serializedJar as SerializableJar
+function persistentJarData(serializedJar: SerializedJar, allowedDomains: string[]): SerializedJar {
     return {
-        ...jar,
-        cookies: jar.cookies.filter((cookie) => {
-            const c = cookie as { domain: unknown; expires: unknown; maxAge: unknown }
-            const domain = normalizeDomain(c.domain)
-            return !isSessionCookie(c) && domain && isDomainAllowed(domain, allowedDomains)
+        ...serializedJar,
+        cookies: serializedJar.cookies.filter((cookie) => {
+            const domain = normalizeDomain(cookie['domain'])
+            return !isSessionCookie(cookie) && domain && isDomainAllowed(domain, allowedDomains)
         })
     }
 }
@@ -166,10 +166,10 @@ export class CookieManager {
                     const stored = await this.storage.load()
                     if (stored !== null) {
                         const data = JSON.parse(stored) as { version: unknown; jar: unknown }
-                        if (data.version !== STORAGE_VERSION || !data.jar || !Array.isArray((data.jar as SerializableJar).cookies)) {
+                        if (data.version !== STORAGE_VERSION || !data.jar || !Array.isArray((data.jar as SerializedJar).cookies)) {
                             throw new Error('Invalid cookie storage format')
                         }
-                        const jarData = persistentJarData(data.jar, this.allowedDomains)
+                        const jarData = persistentJarData(data.jar as SerializedJar, this.allowedDomains)
                         if (
                             jarData.cookies.length > this.maxCookies ||
                             byteLength({ version: STORAGE_VERSION, jar: jarData }) > this.maxStorageBytes
@@ -199,7 +199,7 @@ export class CookieManager {
     async getCookieHeader(value: string): Promise<string> {
         return this.runExclusive(async () => {
             this.assertInitialized()
-            return this.isAllowedUrl(value) ? this.jar.getCookieString(value) : ''
+            return this.isAllowedUrl(value) ? this.jar.getCookieStringSync(value) : ''
         })
     }
 
@@ -218,12 +218,12 @@ export class CookieManager {
         return this.runExclusive(async () => {
             this.assertInitialized()
             if (!this.isAllowedUrl(value)) return false
-            const candidate = CookieJar.deserializeSync(this.jar.serializeSync() as unknown as SerializableJar)
+            const candidate = CookieJar.deserializeSync(this.jar.serializeSync())
             try {
                 const parsed = typeof cookie === 'string' ? Cookie.parse(cookie) : (cookie as Cookie)
                 if (!parsed) return false
                 await candidate.setCookie(parsed, value)
-                const serialized = candidate.serializeSync() as unknown as SerializableJar
+                const serialized = candidate.serializeSync()
                 const persistedJar = persistentJarData(serialized, this.allowedDomains)
                 if (serialized.cookies.length > this.maxCookies || byteLength({ version: STORAGE_VERSION, jar: persistedJar }) > this.maxStorageBytes) {
                     return false
@@ -244,18 +244,18 @@ export class CookieManager {
             if (!this.isAllowedUrl(value)) return { accepted: 0, rejected: 0 }
             const values = Array.isArray(setCookieHeaders) ? setCookieHeaders : [setCookieHeaders]
             const headers = values.filter((header) => typeof header === 'string' && header.length > 0)
-            let candidate = CookieJar.deserializeSync(this.jar.serializeSync() as unknown as SerializableJar)
+            let candidate = CookieJar.deserializeSync(this.jar.serializeSync())
             let accepted = 0
             let rejected = values.length - headers.length
             for (const header of headers) {
-                const next = CookieJar.deserializeSync(candidate.serializeSync() as unknown as SerializableJar)
+                const next = CookieJar.deserializeSync(candidate.serializeSync())
                 try {
-                    await next.setCookie(header as string, value)
+                    await next.setCookie(header, value)
                 } catch {
                     rejected += 1
                     continue
                 }
-                const serialized = next.serializeSync() as unknown as SerializableJar
+                const serialized = next.serializeSync()
                 const persistedJar = persistentJarData(serialized, this.allowedDomains)
                 if (serialized.cookies.length > this.maxCookies || byteLength({ version: STORAGE_VERSION, jar: persistedJar }) > this.maxStorageBytes) {
                     rejected += 1
@@ -279,12 +279,12 @@ export class CookieManager {
             if (!this.isAllowedUrl(value) || typeof name !== 'string' || !name) return false
             const domain = normalizeDomain(options.domain || new URL(value).hostname)
             const path = typeof options.path === 'string' && options.path.startsWith('/') ? options.path : '/'
-            const store = this.jar.store
-            if (typeof store['removeCookieSync'] === 'function') {
-                store['removeCookieSync']!(domain, path, name)
-            } else {
+            const store = (this.jar as unknown as { store: StoreWithRemoveCookieSync }).store
+            if (store?.removeCookieSync) {
+                store.removeCookieSync!(domain, path, name)
+            } else if (store?.removeCookie) {
                 await new Promise<void>((resolve, reject) => {
-                    store['removeCookie']!(domain, path, name, (error: unknown) => (error ? reject(error) : resolve()))
+                    store.removeCookie!(domain, path, name, (error: Error | null) => (error ? reject(error) : resolve()))
                 })
             }
             await this.persist().catch(() => {})
