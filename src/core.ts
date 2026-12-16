@@ -280,11 +280,11 @@ export class CookieManager {
             const domain = normalizeDomain(options.domain || new URL(value).hostname)
             const path = typeof options.path === 'string' && options.path.startsWith('/') ? options.path : '/'
             const store = this.jar.store
-            if (typeof store.removeCookieSync === 'function') {
-                store.removeCookieSync!(domain, path, name)
+            if (typeof store['removeCookieSync'] === 'function') {
+                store['removeCookieSync']!(domain, path, name)
             } else {
                 await new Promise<void>((resolve, reject) => {
-                    store.removeCookie!(domain, path, name, (error: unknown) => (error ? reject(error) : resolve()))
+                    store['removeCookie']!(domain, path, name, (error: unknown) => (error ? reject(error) : resolve()))
                 })
             }
             await this.persist().catch(() => {})

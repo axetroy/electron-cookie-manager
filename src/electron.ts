@@ -240,7 +240,7 @@ export function createElectronCookieHandlers(
                     }
                     removeHeader(requestHeaders, 'cookie')
                     const cookieHeader = await manager.getCookieHeader(details.url)
-                    if (cookieHeader) requestHeaders.Cookie = cookieHeader
+                    if (cookieHeader) requestHeaders['Cookie'] = cookieHeader
                     complete({ cancel: false, requestHeaders: normalizeHeaders(requestHeaders) })
                 },
                 'request-processing-failed',
