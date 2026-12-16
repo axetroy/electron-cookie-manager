@@ -183,6 +183,8 @@ function normalizeHeaders(headers: Record<string, string | string[]>): Record<st
  * @param manager 已初始化的 CookieManager。
  * @param options 可选来源校验和错误回调。
  * @returns Electron webRequest 回调。
+ * @remarks 必须在 Electron `app` 模块触发 `ready` 事件之后（即 `await app.whenReady()` 完成后）才能使用。
+ * @remarks manager 必须已调用并等待 `initialize()` 完成。
  */
 export function createElectronCookieHandlers(
     manager: CookieManager,
@@ -296,6 +298,8 @@ export interface ElectronCookieInterceptor {
  * @param manager 已初始化的 CookieManager。
  * @param options 可选来源校验和错误回调。
  * @returns 接管实例及底层回调。
+ * @remarks 必须在 Electron `app` 模块触发 `ready` 事件之后（即 `await app.whenReady()` 完成后）才能获取有效的 Session 并调用本函数。
+ * @remarks 建议在 iframe 首次请求之前安装拦截器，以免漏掉早期请求的 Cookie。
  */
 export function createElectronCookieInterceptor(
     targetSession: ElectronSession,

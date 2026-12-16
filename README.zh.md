@@ -79,6 +79,26 @@ const interceptor = createElectronCookieInterceptor(session.defaultSession, cook
 interceptor.dispose()
 ```
 
+## Electron 使用时机
+
+Electron 的 `session` 和 `webRequest` API 只有在 `app` 模块触发 `ready` 事件后才可用。在 `app.whenReady()` 完成之前，不要访问 `session.defaultSession` 或调用 `createElectronCookieInterceptor`。
+
+### 正确的初始化顺序
+
+1. 等待 `app.whenReady()`。
+2. 创建 `CookieManager` 并调用 `await cookies.initialize()`。
+3. 安装 `createElectronCookieInterceptor(session.defaultSession, cookies)`，**必须在 iframe 首次请求之前完成**。
+4. 应用退出或不再需要接管时，调用 `interceptor.dispose()`。
+
+```js
+import { app } from 'electron'
+
+await app.whenReady()
+
+// 此处才可以安全地使用 Electron session 和安装拦截器
+const interceptor = createElectronCookieInterceptor(session.defaultSession, cookies)
+```
+
 ## 白名单模式
 
 只接管指定域名及其合法子域时传入 `allowedDomains`：

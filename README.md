@@ -79,6 +79,26 @@ const interceptor = createElectronCookieInterceptor(session.defaultSession, cook
 interceptor.dispose()
 ```
 
+## Electron Usage Timing
+
+Electron's `session` and `webRequest` APIs are only available after the `app` module emits the `ready` event. Do not access `session.defaultSession` or call `createElectronCookieInterceptor` before `app.whenReady()` resolves.
+
+### Correct initialization order
+
+1. Wait for `app.whenReady()`.
+2. Create `CookieManager` and call `await cookies.initialize()`.
+3. Install `createElectronCookieInterceptor(session.defaultSession, cookies)` **before** the iframe's first request.
+4. When the app exits or interception is no longer needed, call `interceptor.dispose()`.
+
+```js
+import { app } from 'electron'
+
+await app.whenReady()
+
+// Safe to use Electron session and install the interceptor here
+const interceptor = createElectronCookieInterceptor(session.defaultSession, cookies)
+```
+
 ## Allowlist Mode
 
 Pass `allowedDomains` to take over only specified domains and their valid subdomains:
