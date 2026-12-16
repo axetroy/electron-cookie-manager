@@ -1,6 +1,6 @@
 # electron-cookie-manager
 
-[English](README.en.md) | [中文](README.md)
+English | [中文](README.md)
 
 Universal Cookie manager and Electron `webRequest` handler for the Electron main process, replacing Chromium's built-in Cookie management to solve unreliable Cookie writing/sending across cross-domain iframes, HTTP pages, and cross-domain redirects.
 
@@ -136,5 +136,3 @@ Omitting origin verification means taking over all managed requests within the t
 - Do not write Cookie values to logs or pass them to the Renderer.
 - It is recommended to use `EncryptedFileStorage` for persistence; if `safeStorage` is unavailable, it will fail and will not fall back to plaintext.
 - `createElectronCookieInterceptor` overwrites the Cookie listeners of the target Session; before integration, remove duplicate listeners or use the underlying handlers to combine with existing listeners.
-
-[English](README.en.md) | [中文](README.md)
