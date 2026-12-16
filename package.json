@@ -1,0 +1,46 @@
+{
+    "name": "electron-cookie-manager",
+    "version": "0.1.0",
+    "description": "通用 Cookie 管理与 Electron webRequest 处理器",
+    "license": "UNLICENSED",
+    "type": "module",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./core": {
+            "types": "./dist/core.d.ts",
+            "import": "./dist/core.js"
+        },
+        "./electron": {
+            "types": "./dist/electron.d.ts",
+            "import": "./dist/electron.js"
+        }
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "scripts": {
+        "build": "tsc",
+        "test": "vitest run",
+        "ci": "tsc --noEmit && vitest run",
+        "prepare": "yarn build"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "dependencies": {
+        "tough-cookie": "^4.1.4"
+    },
+    "devDependencies": {
+        "@changesets/changelog-github": "^0.5.0",
+        "@changesets/cli": "^2.28.0",
+        "@types/node": "^26.6.12",
+        "typescript": "^5.6.0",
+        "vitest": "^2.1.0"
+    }
+}

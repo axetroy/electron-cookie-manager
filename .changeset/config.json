@@ -1,0 +1,16 @@
+{
+    "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
+    "changelog": [
+        "@changesets/changelog-github",
+        {
+            "repo": "axetroy/electron-cookie-manager"
+        }
+    ],
+    "access": "public",
+    "baseBranch": "main",
+    "commitMessage": "chore: release versions",
+    "useInstalledBinary": true,
+    "fixed": [],
+    "linked": [],
+    "prerelease": []
+}
