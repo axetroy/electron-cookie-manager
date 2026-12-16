@@ -38,7 +38,7 @@
 │   └── release-0.1.0.md    # 待发布的 0.1.0 changeset（minor）
 └── .github/workflows/
     ├── ci.yml              # PR / push 到 main：tsc --noEmit + vitest run（Node 22）
-    └── release.yml         # push 到 main：changeset version → push → changeset publish（npm）
+    └── release.yml         # push 到 main：check-changeset → version（创建版本 PR）→ publish（npm OIDC 可信发布）
 ```
 
 ## 常用命令
@@ -73,24 +73,21 @@
 
 支持的版本类型：`patch`、`minor`、`major`。
 
-### 2. PR 合并到 `main` 后的自动化
+### 2. PR 合并到 `main` 后的自动化（走合并 PR 再发布）
 
-1. `release.yml` 触发，运行 `npx changeset version`：
-   - 根据 changeset 计算新版本，修改 `package.json`、`dist/`、`CHANGELOG.md`
-   - 生成版本提交 `chore: release versions` 并 push 回 `main`
-2. 版本提交再次触发 `release.yml`：
-   - 此时无新增 changeset，执行 `npx changeset publish`
-   - 发布到 npm，并打 git tag
+`release.yml` 包含三个 job：
 
-### 3. 必需的仓库 Secret
+1. `check-changeset`：检测 `main` 上是否有待处理的 changeset（`.changeset/*.md`，排除 `README.md`）。
+2. `version`（有 changeset 时）：运行 `changesets/action@v1.9.0` (`commitMode: github-api`)，根据 changeset 生成版本提交，以 **PR 形式** 提交到 `main`（不直接 push）。需人工合并该版本 PR。
+3. `publish`（无 changeset 时，即版本 PR 已合并）：运行 `npx changeset publish`，**使用 npm Trusted Publishing（OIDC）**。workflow 具备 `id-token: write` 权限，`npm` 通过 OIDC 身份凭据自行鉴权，**无需 `NODE_AUTH_TOKEN` / `NPM_TOKEN`**。
 
-在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中添加：
+### 3. 必需的配置：npm Trusted Publishing
 
-| Secret | 说明 |
-|--------|------|
-| `NPM_TOKEN` | 有 `publish` 权限的 npm 访问 Token（用于 `changeset publish`） |
+发布前需要在 **npm 包页面（electron-cookie-manager）** 配置 **Trusted Publishing**，关联：
+- GitHub 仓库：`axetroy/electron-cookie-manager`
+- 工作流：`.github/workflows/release.yml` 的 `publish` job
 
-没有 `NPM_TOKEN`，`changeset publish` 会失败，但 CI 测试不受影响。
+配置完成后，无需在 GitHub Secrets 中添加 `NPM_TOKEN`；CI 测试不受影响。
 
 ### 4. 当前待发布状态
 

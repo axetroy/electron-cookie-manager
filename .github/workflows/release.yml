@@ -4,46 +4,85 @@ on:
     push:
         branches: [main]
 
+permissions:
+    contents: write
+    pull-requests: write
+    id-token: write
+
 jobs:
-    release:
+    # 检测 main 上是否有待处理的 changeset，决定走“创建版本 PR”还是“发布到 npm”
+    check-changeset:
+        name: Check for changesets
         runs-on: ubuntu-latest
-        permissions:
-            contents: write
-            pull-requests: write
+        outputs:
+            has_changesets: ${{ steps.check.outputs.has_changesets }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v4.2.2
+
+            - name: Detect pending changesets
+              id: check
+              run: |
+                  if find .changeset -maxdepth 1 -type f -name '*.md' ! -name README.md -print -quit | grep -q .; then
+                      echo "has_changesets=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "has_changesets=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+    # 有 changeset 时：生成版本提交，以 PR 形式提交（走 PR 合并，不直接 push main）
+    version:
+        name: Create or update version PR
+        needs: check-changeset
+        if: needs.check-changeset.outputs.has_changesets == 'true'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4.2.2
               with:
+                  fetch-depth: 0
                   token: ${{ secrets.GITHUB_TOKEN }}
+
+            - uses: actions/setup-node@v4.1.0
+              with:
+                  node-version: 22
+
+            - run: yarn install --frozen-lockfile
+
+            # @changesets/cli 仍是 v2，必须用 changesets/action v1（v2 只兼容 CLI v3）。
+            - name: Create or update version PR
+              uses: changesets/action@v1.9.0
+              with:
+                  commitMode: github-api
+                  commit: "chore(release): version packages"
+                  title: "chore(release): version packages"
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    # 版本 PR 合并到 main 后，此时无 pending changeset，走 npm 可信发布（OIDC，无需 NODE_AUTH_TOKEN）
+    publish:
+        name: Publish to npm
+        needs: check-changeset
+        if: needs.check-changeset.outputs.has_changesets != 'true'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4.2.2
+              with:
                   fetch-depth: 0
 
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v4.1.0
               with:
                   node-version: 22
                   registry-url: 'https://registry.npmjs.org'
+
+            # 可信发布（OIDC）要求 npm >= 11.5.1；固定版本避免 runner 镜像自带 npm 漂移
+            - name: Pin npm for trusted publishing
+              run: npm install --global npm@11.21.1
 
             - run: yarn install --frozen-lockfile
 
             - run: yarn build
 
-            - run: npx changeset version
-
-            - id: git_status
-              run: echo "changed=$(git status --porcelain | wc -l)" >> "$GITHUB_OUTPUT"
-
-            - id: last_commit
-              run: echo "message=$(git log -1 --format=%s)" >> "$GITHUB_OUTPUT"
-
-            # 有待发布的 changeset：生成版本提交并推回 main，再次触发本工作流
-            - if: ${{ steps.git_status.outputs.changed != '0' }}
-              run: |
-                  git config user.name "github-actions[bot]"
-                  git config user.email "github-actions[bot]@users.noreply.github.com"
-                  git add -A
-                  git commit -m "chore: release versions"
-                  git push
-
-            # 版本提交推回后再次触发，此时无新增 changeset，执行 npm publish
-            - if: ${{ steps.git_status.outputs.changed == '0' && contains(steps.last_commit.outputs.message, 'release versions') }}
+            # npm 会通过 OIDC 身份凭据自行鉴权；前提：在 npm 包页面配置 Trusted Publishing，
+            # 关联仓库 axetroy/electron-cookie-manager 与本 workflow。
+            - name: Publish with npm trusted publishing (OIDC)
               run: npx changeset publish
               env:
-                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+                  NPM_CONFIG_PROVENANCE: "true"
