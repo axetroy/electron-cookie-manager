@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 
-import { CookieManager, MemoryCookieStorage, normalizeDomain } from '../src/core'
+import { Cookie, CookieManager, MemoryCookieStorage, normalizeDomain } from '../src/core'
 
 it('core manager works without Electron dependencies', async () => {
     const manager = new CookieManager({ storage: new MemoryCookieStorage() })
@@ -309,6 +309,42 @@ it('clear calls storage.clear when available', async () => {
 
     expect(clearCalled).toBe(true)
     expect(await manager.getCookieHeader('http://example.test/')).toBe('')
+})
+
+it('persists parent-domain cookies for a subdomain allowlist (SSO scenario)', async () => {
+    const storage = new MemoryCookieStorage()
+    // 白名单是子域 sso.example.com，但 SSO 服务端设置的 Cookie 是父域 .example.com
+    const first = new CookieManager({ storage, allowedDomains: ['sso.example.com'] })
+    await first.initialize()
+    const accepted = await first.setCookie('http://sso.example.com/', 'TOKEN=abc; Domain=.example.com; Max-Age=3600; Path=/')
+    expect(accepted).toBe(true)
+    expect(await first.getCookieHeader('http://sso.example.com/')).toBe('TOKEN=abc')
+
+    // 持久化存储中应保留该父域 Cookie
+    const stored = JSON.parse((await storage.load())!)
+    expect(stored.jar.cookies.some((cookie: { key: string }) => cookie.key === 'TOKEN')).toBe(true)
+
+    // 应用重启后应恢复登录态
+    const second = new CookieManager({ storage, allowedDomains: ['sso.example.com'] })
+    await second.initialize()
+    expect(await second.getCookieHeader('http://sso.example.com/')).toBe('TOKEN=abc')
+})
+
+it('still filters out cookies for unrelated domains during persistence', async () => {
+    const storage = new MemoryCookieStorage()
+    const manager = new CookieManager({ storage, allowedDomains: ['sso.example.com'] })
+    await manager.initialize()
+    // 运行时也被 isAllowedUrl 拦截，无法设置非受管域的 Cookie
+    const accepted = await manager.setCookie('http://attacker.test/', 'BAD=1; Domain=attacker.test; Max-Age=3600; Path=/')
+    expect(accepted).toBe(false)
+})
+
+it('setCookie accepts a Cookie instance', async () => {
+    const manager = new CookieManager({ storage: new MemoryCookieStorage() })
+    await manager.initialize()
+    const cookie = Cookie.parse('FRESH=1; Path=/; Max-Age=3600')
+    expect(await manager.setCookie('http://example.test/', cookie!)).toBe(true)
+    expect(await manager.getCookieHeader('http://example.test/')).toBe('FRESH=1')
 })
 
 it('clear falls back to persisting empty jar when storage has no clear', async () => {

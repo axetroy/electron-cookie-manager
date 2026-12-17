@@ -1,5 +1,8 @@
 import { Cookie, CookieJar } from 'tough-cookie'
 
+/** 重新导出 tough-cookie 的 Cookie，便于构造实例传给 setCookie。 */
+export { Cookie }
+
 const STORAGE_VERSION = 1
 const DEFAULT_MAX_COOKIES = 300
 const DEFAULT_MAX_STORAGE_BYTES = 1024 * 1024
@@ -86,6 +89,24 @@ function isDomainAllowed(hostname: string, allowedDomains: string[]): boolean {
     return allowedDomains.some((domain) => host === domain || host.endsWith(`.${domain}`))
 }
 
+/**
+ * 判断 Cookie 的 domain 是否与域名白名单处于同一域树（互为同域/父域/子域）。
+ * - cookie 域是白名单域或其子域：如 host-only Cookie（sso.example.com）与白名单 example.com。
+ * - 白名单域是 cookie 域的子域：如父域 Cookie（example.com）与白名单 sso.example.com。
+ * 两种情况都表示这个 Cookie 会被受管域名使用，应保留。
+ */
+function isCookieDomainManaged(cookieDomain: string, allowedDomains: string[]): boolean {
+    if (allowedDomains.length === 0) {
+        return true
+    }
+    return allowedDomains.some(
+        (allowed) =>
+            cookieDomain === allowed ||
+            cookieDomain.endsWith(`.${allowed}`) ||
+            allowed.endsWith(`.${cookieDomain}`)
+    )
+}
+
 /** 判断 Cookie 是否为会话 Cookie。 */
 function isSessionCookie(cookie: Cookie.Serialized): boolean {
     const hasExpiry = cookie['expires'] !== 'Infinity' && cookie['expires'] !== Number.POSITIVE_INFINITY && cookie['expires'] != null
@@ -99,7 +120,7 @@ function persistentJarData(serializedJar: SerializedJar, allowedDomains: string[
         ...serializedJar,
         cookies: serializedJar.cookies.filter((cookie) => {
             const domain = normalizeDomain(cookie['domain'])
-            return !isSessionCookie(cookie) && domain && isDomainAllowed(domain, allowedDomains)
+            return !isSessionCookie(cookie) && domain && isCookieDomainManaged(domain, allowedDomains)
         })
     }
 }
@@ -218,14 +239,14 @@ export class CookieManager {
         })
     }
 
-    /** 设置一个 Cookie。 @returns {Promise<boolean>} 是否接受并保存。 */
-    async setCookie(value: string, cookie: string | object): Promise<boolean> {
+    /** 设置一个 Cookie（完整 Set-Cookie 字符串或 tough-cookie 的 Cookie 实例）。 @returns {Promise<boolean>} 是否接受并保存。 */
+    async setCookie(value: string, cookie: string | Cookie): Promise<boolean> {
         return this.runExclusive(async () => {
             this.assertInitialized()
             if (!this.isAllowedUrl(value)) return false
             const candidate = CookieJar.deserializeSync(this.jar.serializeSync())
             try {
-                const parsed = typeof cookie === 'string' ? Cookie.parse(cookie) : (cookie as Cookie)
+                const parsed = typeof cookie === 'string' ? Cookie.parse(cookie) : cookie
                 if (!parsed) return false
                 await candidate.setCookie(parsed, value)
                 const serialized = candidate.serializeSync()
