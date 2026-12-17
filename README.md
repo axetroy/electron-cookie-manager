@@ -140,13 +140,13 @@ Omitting `isTrustedRequest` accepts all requests within the managed scope. `onEr
 
 ## Persistence
 
-`EncryptedFileStorage` encrypts data with Electron `safeStorage` and writes it atomically (temporary file + rename, mode `0600`). If `safeStorage` is unavailable it fails explicitly — it never falls back to plaintext. Reads tolerate a missing file (return `null`). You can inject a custom `fileSystem` for testing.
+`EncryptedFileStorage` encrypts data with Electron `safeStorage` and writes it atomically (temporary file + rename, mode `0600`). If `safeStorage` is unavailable it fails explicitly — it never falls back to plaintext. Reads tolerate a missing file (return `null`). You can inject a custom `fileSystem` for testing. `maxBytes` defaults to 2 MiB — roughly 1.3× headroom over the 1 MiB plaintext limit (`CookieManager.maxStorageBytes`) for ciphertext expansion.
 
 ```js
 new EncryptedFileStorage({
     filePath: path.join(app.getPath('userData'), 'managed-cookies.enc'),
     safeStorage,
-    maxBytes: 1024 * 1024
+    maxBytes: 2 * 1024 * 1024 // ciphertext limit; defaults to 2 MiB (1.3x headroom over plaintext)
 })
 ```
 

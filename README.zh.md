@@ -140,13 +140,13 @@ const cookies = new CookieManager({ allowedDomains: ['example.com', 'auth.exampl
 
 ## 持久化
 
-`EncryptedFileStorage` 使用 Electron `safeStorage` 加密数据，并通过临时文件 + rename 原子写入（权限 `0600`）。当 `safeStorage` 不可用时会明确失败，绝不降级为明文。读取时文件不存在视为 `null`。可注入自定义 `fileSystem` 以便测试。
+`EncryptedFileStorage` 使用 Electron `safeStorage` 加密数据，并通过临时文件 + rename 原子写入（权限 `0600`）。当 `safeStorage` 不可用时会明确失败，绝不降级为明文。读取时文件不存在视为 `null`。可注入自定义 `fileSystem` 以便测试。`maxBytes` 默认为 2 MiB，为 1 MiB 明文上限（`CookieManager.maxStorageBytes`）预留约 1.3 倍的密文膨胀空间。
 
 ```js
 new EncryptedFileStorage({
     filePath: path.join(app.getPath('userData'), 'managed-cookies.enc'),
     safeStorage,
-    maxBytes: 1024 * 1024
+    maxBytes: 2 * 1024 * 1024 // 密文字节上限；默认 2 MiB（为明文预留约 1.3 倍加密膨胀空间）
 })
 ```
 

@@ -3,7 +3,9 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { CookieManager } from './core.js'
 
-const DEFAULT_MAX_STORAGE_BYTES = 1024 * 1024
+// 加密后密文通常比明文大约 1.3 倍；默认值需为明文上限（CookieManager 的 maxStorageBytes，
+// 默认 1 MiB）留足膨胀余量，避免临界数据在持久化时被密文上限误拒。
+const DEFAULT_MAX_STORAGE_BYTES = 2 * 1024 * 1024
 
 /** Electron safeStorage 兼容实现。 */
 export interface SafeStorage {
