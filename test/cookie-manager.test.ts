@@ -177,6 +177,56 @@ it('encrypted storage writes ciphertext atomically and fails when safeStorage is
     await expect(unavailable.save('must-not-be-written')).rejects.toThrow(/encryption is unavailable/)
 })
 
+it('preserves multi-value request and response headers unchanged', async () => {
+    const manager = await createManager()
+    const handlers = createElectronCookieHandlers(manager)
+
+    // 多值请求头应原样保留，不被截断为首个值
+    await new Promise<void>((resolve) => {
+        handlers.onBeforeSendHeaders(
+            {
+                url: 'http://sso.example.com/',
+                requestHeaders: {
+                    'Accept-Encoding': ['gzip', 'deflate', 'br'],
+                    'X-Custom': ['v1', 'v2'],
+                    Accept: '*/*'
+                }
+            },
+            (response) => {
+                expect(response.cancel).toBe(false)
+                expect(response.requestHeaders).toEqual({
+                    'Accept-Encoding': ['gzip', 'deflate', 'br'],
+                    'X-Custom': ['v1', 'v2'],
+                    Accept: '*/*'
+                })
+                resolve()
+            }
+        )
+    })
+
+    // 多值响应头应原样保留（含字符串形式的单个值）
+    await new Promise<void>((resolve) => {
+        handlers.onHeadersReceived(
+            {
+                url: 'http://sso.example.com/',
+                statusCode: 200,
+                responseHeaders: {
+                    'Cache-Control': ['no-cache', 'no-store'],
+                    'Content-Type': 'text/html'
+                }
+            },
+            (response) => {
+                expect(response.cancel).toBe(false)
+                expect(response.responseHeaders).toEqual({
+                    'Cache-Control': ['no-cache', 'no-store'],
+                    'Content-Type': 'text/html'
+                })
+                resolve()
+            }
+        )
+    })
+})
+
 it('Electron handlers replace only trusted allow-listed cookies on requests and responses', async () => {
     const manager = await createManager()
     const calls: string[] = []
@@ -264,7 +314,7 @@ it('Electron handlers replace only trusted allow-listed cookies on requests and 
     expect(calls).toEqual([])
 })
 
-it('Electron interceptor installs one-shot listeners and disposes cleanly', async () => {
+it('Electron interceptor installs listeners, processes cookies, then pass-through after dispose', async () => {
     const manager = await createManager()
     const listeners: Record<string, unknown> = {}
     const targetSession = {
@@ -294,6 +344,7 @@ it('Electron interceptor installs one-shot listeners and disposes cleanly', asyn
     expect(typeof listeners.before).toBe('function')
     expect(typeof listeners.headers).toBe('function')
 
+    // dispose 前：正常处理 Cookie
     await new Promise<void>((resolve) => {
         ;(listeners.headers as Function)(
             {
@@ -315,7 +366,7 @@ it('Electron interceptor installs one-shot listeners and disposes cleanly', asyn
                 url: BASE_URL,
                 requestHeaders: { Cookie: 'chromium=old' }
             },
-            (response: { cancel: boolean; requestHeaders?: Record<string, string> }) => {
+            (response: { cancel: boolean; requestHeaders?: Record<string, string | string[]> }) => {
                 expect(response.cancel).toBe(false)
                 expect(response.requestHeaders?.Cookie).toBe('INTERCEPTOR=1')
                 resolve()
@@ -323,9 +374,75 @@ it('Electron interceptor installs one-shot listeners and disposes cleanly', asyn
         )
     })
 
+    // dispose 后：监听器仍然存在（不调用 onXxx(null)），不会误删其他模块的监听器
     interceptor.dispose()
-    expect(listeners.before).toBe(null)
-    expect(listeners.headers).toBe(null)
+    expect(typeof listeners.before).toBe('function')
+    expect(typeof listeners.headers).toBe('function')
+
+    // dispose 后监听器转为透传：Set-Cookie 不再被处理/移除，Cookie 头不再被注入
+    await new Promise<void>((resolve) => {
+        ;(listeners.headers as Function)(
+            {
+                url: BASE_URL,
+                statusCode: 200,
+                responseHeaders: { 'Set-Cookie': ['AFTER_DISPOSE=1; Path=/'] }
+            },
+            (response: { cancel: boolean; responseHeaders: Record<string, string[]> }) => {
+                expect(response.cancel).toBe(false)
+                expect(response.responseHeaders).toEqual({ 'Set-Cookie': ['AFTER_DISPOSE=1; Path=/'] })
+                resolve()
+            }
+        )
+    })
+
+    await new Promise<void>((resolve) => {
+        ;(listeners.before as Function)(
+            {
+                url: BASE_URL,
+                requestHeaders: { Cookie: 'original=1' }
+            },
+            (response: { cancel: boolean; requestHeaders?: Record<string, string | string[]> }) => {
+                expect(response.cancel).toBe(false)
+                expect(response.requestHeaders).toEqual({ Cookie: 'original=1' })
+                resolve()
+            }
+        )
+    })
+
+    // 幂等：再次 dispose 无副作用
+    interceptor.dispose()
+})
+
+it('dispose does not remove other modules listeners on the same session', async () => {
+    const manager = await createManager()
+    const otherBefore = () => {}
+    const otherHeaders = () => {}
+    let removedAll = false
+    let ownBefore: unknown
+    let ownHeaders: unknown
+    const targetSession = {
+        webRequest: {
+            onBeforeSendHeaders(filter: unknown, listener: unknown) {
+                if (filter === null) { removedAll = true; return }
+                ownBefore = listener
+            },
+            onHeadersReceived(filter: unknown, listener: unknown) {
+                if (filter === null) { removedAll = true; return }
+                ownHeaders = listener
+            }
+        }
+    }
+    // 其他模块先注册监听器
+    targetSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, otherBefore)
+    targetSession.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, otherHeaders)
+
+    const interceptor = createElectronCookieInterceptor(targetSession as any, manager)
+    interceptor.dispose()
+
+    // 关键：dispose 不应调用 onXxx(null) 清空整类监听器
+    expect(removedAll).toBe(false)
+    expect(typeof ownBefore).toBe('function')
+    expect(typeof ownHeaders).toBe('function')
 })
 
 it('onHeadersReceived returns original headers for non-allowed URL', async () => {

@@ -37,12 +37,12 @@ export interface ElectronRequestDetails {
 export interface ElectronResponseDetails {
     url: string
     statusCode: number
-    responseHeaders?: Record<string, string[]>
+    responseHeaders?: Record<string, string | string[]>
     [key: string]: unknown
 }
 
-export type ElectronRequestCallback = (response: { cancel: boolean; requestHeaders?: Record<string, string> }) => void
-export type ElectronResponseCallback = (response: { cancel: boolean; responseHeaders?: Record<string, string[]> }) => void
+export type ElectronRequestCallback = (response: { cancel: boolean; requestHeaders?: Record<string, string | string[]> }) => void
+export type ElectronResponseCallback = (response: { cancel: boolean; responseHeaders?: Record<string, string | string[]> }) => void
 
 export interface ElectronCookieHandlerOptions {
     /** 可选来源校验；省略时默认接受目标协议和域名范围内的所有请求。 */
@@ -169,15 +169,6 @@ function removeHeader(headers: Record<string, unknown>, name: string): void {
     }
 }
 
-/** 将头对象归一化为 Record<string, string>（多值取首个）。 */
-function normalizeHeaders(headers: Record<string, string | string[]>): Record<string, string> {
-    const result: Record<string, string> = {}
-    for (const [key, value] of Object.entries(headers)) {
-        result[key] = Array.isArray(value) ? value[0] : value
-    }
-    return result
-}
-
 /**
  * 创建可组合进 Electron Session 的请求和响应头回调。
  * @param manager 已初始化的 CookieManager。
@@ -238,7 +229,7 @@ export function createElectronCookieHandlers(
             runHandler(
                 async (complete) => {
                     if (!manager.isAllowedUrl(details.url)) {
-                        complete({ cancel: false, requestHeaders: normalizeHeaders(requestHeaders) })
+                        complete({ cancel: false, requestHeaders })
                         return
                     }
                     if (!trustRequest(details)) {
@@ -248,7 +239,7 @@ export function createElectronCookieHandlers(
                     removeHeader(requestHeaders, 'cookie')
                     const cookieHeader = await manager.getCookieHeader(details.url)
                     if (cookieHeader) requestHeaders['Cookie'] = cookieHeader
-                    complete({ cancel: false, requestHeaders: normalizeHeaders(requestHeaders) })
+                    complete({ cancel: false, requestHeaders })
                 },
                 'request-processing-failed',
                 callback
@@ -286,9 +277,13 @@ export function createElectronCookieHandlers(
 
 /** 已安装的 Electron Cookie 接管实例。 */
 export interface ElectronCookieInterceptor {
-    /** 移除接管监听器。仅用于包独占目标 Session 的场景；会清除目标 Session 的 webRequest 监听器。 */
+    /**
+     * 停止接管。本库安装的监听器会转为透传（直接放行请求/响应，不再处理 Cookie），
+     * 不会影响同一 Session 上其他模块注册的 webRequest 监听器。
+     * 幂等：多次调用只有第一次生效。
+     */
     dispose(): void
-    /** 底层可组合监听器回调。 */
+    /** 底层可组合监听器回调（不含 dispose 透传逻辑）。 */
     handlers: {
         onBeforeSendHeaders(details: ElectronRequestDetails, callback: ElectronRequestCallback): void
         onHeadersReceived(details: ElectronResponseDetails, callback: ElectronResponseCallback): void
@@ -303,6 +298,8 @@ export interface ElectronCookieInterceptor {
  * @returns 接管实例及底层回调。
  * @remarks 必须在 Electron `app` 模块触发 `ready` 事件之后（即 `await app.whenReady()` 完成后）才能获取有效的 Session 并调用本函数。
  * @remarks 建议在 iframe 首次请求之前安装拦截器，以免漏掉早期请求的 Cookie。
+ * @remarks dispose() 采用透传而非移除监听器：Electron 的 webRequest API 只能用 onXxx(null) 移除整类事件的所有监听器，
+ *          会误删其他模块的监听器。透传能精确停用本库逻辑且不影响其他监听器，代价是监听器槽位仍被占用。
  */
 export function createElectronCookieInterceptor(
     targetSession: ElectronSession,
@@ -313,15 +310,31 @@ export function createElectronCookieInterceptor(
     const handlers = createElectronCookieHandlers(manager, options)
     // eslint-disable-next-line sonarjs/no-clear-text-protocols
     const filter = { urls: ['http://*/*', 'https://*/*'] }
-    targetSession.webRequest.onBeforeSendHeaders(filter, handlers.onBeforeSendHeaders)
-    targetSession.webRequest.onHeadersReceived(filter, handlers.onHeadersReceived)
     let isDisposed = false
+
+    // 包装监听器：dispose 后直接透传，不再处理 Cookie。
+    const beforeSendListener = (details: ElectronRequestDetails, callback: ElectronRequestCallback): void => {
+        if (isDisposed) {
+            callback({ cancel: false, requestHeaders: { ...details.requestHeaders } })
+            return
+        }
+        handlers.onBeforeSendHeaders(details, callback)
+    }
+    const headersReceivedListener = (details: ElectronResponseDetails, callback: ElectronResponseCallback): void => {
+        if (isDisposed) {
+            callback({ cancel: false, responseHeaders: details.responseHeaders })
+            return
+        }
+        handlers.onHeadersReceived(details, callback)
+    }
+
+    targetSession.webRequest.onBeforeSendHeaders(filter, beforeSendListener)
+    targetSession.webRequest.onHeadersReceived(filter, headersReceivedListener)
+
     return {
         dispose(): void {
             if (isDisposed) return
             isDisposed = true
-            targetSession.webRequest.onBeforeSendHeaders(null)
-            targetSession.webRequest.onHeadersReceived(null)
         },
         handlers
     }
