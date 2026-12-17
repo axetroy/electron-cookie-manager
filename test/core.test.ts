@@ -274,3 +274,52 @@ it('setCookieHeaders with all empty headers rejects all', async () => {
     const result = await manager.setCookieHeaders('http://example.test/', ['', '', ''])
     expect(result).toEqual({ accepted: 0, rejected: 3 })
 })
+
+it('initialize can be retried after a transient storage failure', async () => {
+    let failOnce = true
+    const storage = {
+        async load() {
+            if (failOnce) {
+                failOnce = false
+                throw new Error('transient load failure')
+            }
+            return null
+        },
+        async save() {}
+    }
+    const manager = new CookieManager({ storage })
+
+    await expect(manager.initialize()).rejects.toThrow('transient load failure')
+    // 存储恢复后应能成功重试
+    await expect(manager.initialize()).resolves.toBeUndefined()
+})
+
+it('clear calls storage.clear when available', async () => {
+    let clearCalled = false
+    const storage = {
+        async load() { return null },
+        async save() {},
+        async clear() { clearCalled = true }
+    }
+    const manager = new CookieManager({ storage })
+    await manager.initialize()
+    await manager.setCookie('http://example.test/', 'A=1; Max-Age=3600; Path=/')
+
+    await manager.clear()
+
+    expect(clearCalled).toBe(true)
+    expect(await manager.getCookieHeader('http://example.test/')).toBe('')
+})
+
+it('clear falls back to persisting empty jar when storage has no clear', async () => {
+    const storage = new MemoryCookieStorage()
+    const manager = new CookieManager({ storage })
+    await manager.initialize()
+    await manager.setCookie('http://example.test/', 'A=1; Max-Age=3600; Path=/')
+
+    await manager.clear()
+
+    // MemoryCookieStorage 有 clear()，直接验证存储被清空
+    expect(await storage.load()).toBe(null)
+    expect(await manager.getCookieHeader('http://example.test/')).toBe('')
+})

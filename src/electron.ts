@@ -195,19 +195,22 @@ export function createElectronCookieHandlers(
 } {
     if (!manager || typeof manager.isAllowedUrl !== 'function') throw new TypeError('A CookieManager-compatible instance is required')
     const trustRequest = typeof isTrustedRequest === 'function' ? isTrustedRequest : () => true
-    const reportError = typeof onError === 'function' ? onError : () => {}
+    // onError 仅用于错误上报，其自身抛出的异常必须被吞掉，绝不能影响请求放行或产生 unhandled rejection。
+    const reportError = (error: Parameters<NonNullable<ElectronCookieHandlerOptions['onError']>>[0]): void => {
+        if (typeof onError !== 'function') return
+        try {
+            onError(error)
+        } catch {
+            // 忽略 onError 回调本身抛出的异常
+        }
+    }
 
     /**
      * 报告处理异常并取消当前请求或响应。
      */
     function report(stage: 'request-processing-failed' | 'response-processing-failed', callback: (response: { cancel: boolean }) => void): void {
-        try {
-            reportError({ stage })
-        } catch {
-            // 忽略 onError 回调本身抛出的异常，确保请求仍然被取消
-        } finally {
-            callback({ cancel: true })
-        }
+        reportError({ stage })
+        callback({ cancel: true })
     }
 
     /**

@@ -726,6 +726,33 @@ it('onHeadersReceived reports when cookies are rejected', async () => {
     expect(calls).toContain('cookie-rejected')
 })
 
+it('onHeadersReceived still allows request when onError throws on cookie rejection', async () => {
+    const manager = await createManager({ maxCookies: 1 })
+    const handlers = createElectronCookieHandlers(manager, {
+        onError: () => {
+            throw new Error('onError should not break the request')
+        }
+    })
+
+    // onError 在 cookie-rejected 阶段抛出异常时，请求仍应正常放行（cancel: false），
+    // 且不应产生 unhandled rejection。
+    await new Promise<void>((resolve) => {
+        handlers.onHeadersReceived(
+            {
+                url: BASE_URL,
+                statusCode: 200,
+                responseHeaders: {
+                    'Set-Cookie': ['FIRST=1; Path=/', 'SECOND=2; Max-Age=3600; Path=/']
+                }
+            },
+            (response) => {
+                expect(response.cancel).toBe(false)
+                resolve()
+            }
+        )
+    })
+})
+
 it('onBeforeSendHeaders does not set Cookie header when empty', async () => {
     const manager = await createManager()
     const handlers = createElectronCookieHandlers(manager)

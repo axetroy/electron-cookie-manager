@@ -180,6 +180,11 @@ export class CookieManager {
                     }
                 }
                 this.initialized = true
+            }).catch((error: unknown) => {
+                // 初始化失败时清空缓存，允许调用方在存储故障恢复后重试；
+                // 不在此处吞掉错误，仍将失败暴露给本次调用方。
+                this.initialization = null
+                throw error
             })
         }
         return this.initialization
@@ -297,7 +302,13 @@ export class CookieManager {
         return this.runExclusive(async () => {
             this.assertInitialized()
             this.jar = new CookieJar()
-            await this.persist().catch(() => {})
+            // 优先调用存储适配器提供的 clear() 真正删除持久化数据；
+            // 未实现 clear() 的适配器回退到写入空 jar。
+            if (typeof this.storage?.clear === 'function') {
+                await this.storage.clear().catch(() => {})
+            } else {
+                await this.persist().catch(() => {})
+            }
         })
     }
 
